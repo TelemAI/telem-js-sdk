@@ -932,6 +932,65 @@ export type MonitorCompaniesOptions = {
   signal?: AbortSignal
 }
 
+/** One object the agent tracks, such as a story: a row of `monitors.objects`, or the
+ *  object `monitors.updateObject` answers with. A tick is one run of the agent. */
+export type MonitorObject = {
+  /** The object's key: pass it to `updateObject`. */
+  identityKey: string
+  name: string
+  kind: string
+  /** `qualified` (meets the criteria), `candidate`, `rejected`, `age_unclear` or `unclear`. */
+  status: string
+  firstSeenTick: number
+  lastSeenTick: number | null
+  qualifiedSinceTick: number | null
+  /** Whether the latest tick saw it. */
+  observed: boolean
+  /** Its values by attribute name, as sent: each with `value`, `display`, `quote`, `url` and
+   *  `source` (`"patch"` for a value you set). */
+  attributes: Record<string, Json>
+  /** Its verdict on each criterion, as sent. */
+  criteria: Record<string, Json>
+  discoveredVia: string | null
+  fetchedEver: boolean
+  /** The pages it was found on. */
+  urls: string[]
+  sources: number
+  /** Only from `updateObject`: its state on each tick. */
+  history: Json[]
+  /** Only from `updateObject`: the pages its values were read from, with the quotes. */
+  evidence: Json[]
+  raw: Json
+}
+
+/** One page of `monitors.objects`, qualified first. */
+export type MonitorObjectList = {
+  /** How many objects match, on every page. */
+  total: number
+  objects: MonitorObject[]
+  raw: Json
+}
+
+/** Options for `monitors.objects`. */
+export type MonitorObjectsOptions = {
+  /** Only objects with this status. */
+  status?: "qualified" | "candidate" | "rejected" | "age_unclear" | "unclear"
+  /** Only objects whose name, key or values have this text. */
+  q?: string
+  /** How many objects to return (server default 50, maximum 200). */
+  limit?: number
+  /** How many objects to skip, for the next page (server default 0). */
+  offset?: number
+  signal?: AbortSignal
+}
+
+/** Options for `monitors.updateObject`. */
+export type MonitorUpdateObjectOptions = {
+  /** The page you read the values on (`http` or `https`), sent as `source_url`. */
+  sourceUrl?: string
+  signal?: AbortSignal
+}
+
 /** The `telem.monitors` namespace. */
 export type MonitorsResource = {
   /** Create a monitor. It has the agent unless `agent` is `false`, and with the agent
@@ -1003,6 +1062,21 @@ export type MonitorsResource = {
    *  monitor created without `inputs` answers 409 (`not_an_engine_monitor`), and one created
    *  with `agent: false` answers 404. */
   companies(monitorId: string, options?: MonitorCompaniesOptions): Promise<CompanyList>
+  /** One page of the objects the agent tracks, qualified first. Each run carries forward the
+   *  objects it did not see; `total` counts every match. */
+  objects(monitorId: string, options?: MonitorObjectsOptions): Promise<MonitorObjectList>
+  /** Set some of an object's values, such as a story's `published_at`: 1 to 50 by attribute
+   *  name, each of the attribute's type (a date as `"YYYY-MM-DD"`). A value you set stays over
+   *  later runs; `null` clears it (on a value the agent read, until a later run reads it again).
+   *  A 422 names a bad attribute in `error.details.error.param`; a 409
+   *  `tick_in_progress` means the agent is updating the objects: retry after `retryAfter`
+   *  seconds. A monitor created with `inputs` answers 409 `not_for_engine`. */
+  updateObject(
+    monitorId: string,
+    identityKey: string,
+    attrs: Record<string, string | number | boolean | null>,
+    options?: MonitorUpdateObjectOptions,
+  ): Promise<MonitorObject>
 }
 
 /** One of the project's webhook endpoints. Its secret is shown only by `create` and `rotate`. */

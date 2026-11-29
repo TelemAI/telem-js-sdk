@@ -21,6 +21,10 @@
 // `dataMap` and `companies`. `feedback` labels a fact of any monitor with an agent. The reads retry like
 // any GET; the writes queue a change, so they retry a 429 only.
 //
+// A query monitor's agent tracks objects, such as stories: `objects` lists them, and
+// `updateObject` (a PATCH that sets the same values again when sent twice, so it retries
+// like `update`) sets some of an object's values, kept over later runs.
+//
 // A create sends an `Idempotency-Key`, the same on every retry, so it retries a 429, a
 // 409 `idempotency_in_progress`, a network failure and a timeout, for up to about 120 s
 // with jittered waits: for 24 hours Telem answers the key with the first monitor.
@@ -66,6 +70,9 @@ import type {
   MonitorCreateCommonOptions,
   MonitorInputs,
   MonitorListOptions,
+  MonitorObject,
+  MonitorObjectList,
+  MonitorObjectsOptions,
   MonitorPage,
   MonitorSchema,
   MonitorsChangesPage,
@@ -404,6 +411,51 @@ function companyListFrom(body: unknown): CompanyList {
     companies: asArray(data.companies).filter(isObject).map(companyFrom),
     raw: data,
   }
+}
+
+function nullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+function monitorObjectFrom(entry: Payload): MonitorObject {
+  return {
+    identityKey: String(entry.identity_key ?? ""),
+    name: String(entry.name ?? ""),
+    kind: String(entry.kind ?? ""),
+    status: String(entry.status ?? ""),
+    firstSeenTick: finite(entry.first_seen_tick),
+    lastSeenTick: nullableNumber(entry.last_seen_tick),
+    qualifiedSinceTick: nullableNumber(entry.qualified_since_tick),
+    observed: entry.observed === true,
+    attributes: optObject(entry.attributes) ?? {},
+    criteria: optObject(entry.criteria) ?? {},
+    discoveredVia: typeof entry.discovered_via === "string" ? entry.discovered_via : null,
+    fetchedEver: entry.fetched_ever === true,
+    urls: asArray(entry.urls).map(String),
+    sources: finite(entry.sources),
+    history: asArray(entry.history),
+    evidence: asArray(entry.evidence),
+    raw: entry,
+  }
+}
+
+function monitorObjectListFrom(body: unknown): MonitorObjectList {
+  const data = asObject(body)
+  return {
+    total: finite(data.total),
+    objects: asArray(data.objects).filter(isObject).map(monitorObjectFrom),
+    raw: data,
+  }
+}
+
+function objectsQuery(options: MonitorObjectsOptions): string {
+  const params = new URLSearchParams()
+  if (options.status !== undefined) params.set("status", options.status)
+  if (options.q !== undefined) params.set("q", options.q)
+  if (options.limit !== undefined) params.set("limit", String(options.limit))
+  if (options.offset !== undefined) params.set("offset", String(options.offset))
+  const query = params.toString()
+  return query ? `?${query}` : ""
 }
 
 function companiesQuery(options: MonitorCompaniesOptions): string {
@@ -932,6 +984,21 @@ export function createMonitors(config: ResolvedConfig): MonitorsResource {
     async companies(monitorId, options = {}) {
       const route = `${path(monitorId, "/agent/companies")}${companiesQuery(options)}`
       return companyListFrom(await request(config, "GET", route, undefined, options.signal))
+    },
+
+    /** One page of the objects the agent tracks, qualified first. */
+    async objects(monitorId, options = {}) {
+      const route = `${path(monitorId, "/agent/objects")}${objectsQuery(options)}`
+      return monitorObjectListFrom(await request(config, "GET", route, undefined, options.signal))
+    },
+
+    /** Set some of an object's values; `null` clears one. `attrs` goes as given. */
+    async updateObject(monitorId, identityKey, attrs, options = {}) {
+      if (!identityKey || /^\.+$/.test(identityKey)) throw invalidRequest("an identity key is required")
+      const route = path(monitorId, `/agent/objects/${encodeURIComponent(identityKey)}`)
+      const body: Payload = { attrs }
+      if (options.sourceUrl !== undefined) body.source_url = options.sourceUrl
+      return monitorObjectFrom(asObject(await request(config, "PATCH", route, body, options.signal)))
     },
   }
 }
