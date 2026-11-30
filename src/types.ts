@@ -599,8 +599,9 @@ export type ChangeRecord = {
   seq: number
   /** The change's own type, such as `new_object`. */
   type: string
-  /** What happened: one of the six kinds `entity_added`, `value_changed`,
-   *  `fact_status_changed`, `alert`, `run` or `plan_changed`. */
+  /** What happened, such as `entity_added`, `value_changed` (a value replaced), `fact_added`
+   *  (a value filled in where there was none), `fact_status_changed`, `alert`, `run` or
+   *  `plan_changed`. There are other kinds too, and more may come: skip one you do not know. */
   kind: string
   monitorId: string
   subject: ChangeSubject
@@ -637,9 +638,9 @@ export type MonitorChangesOptions = {
   /** Read from this time on: a `Date`, or an ISO 8601 time with an offset such as
    *  `"2026-11-03T12:00:00Z"`. Do not send it with `cursor`. */
   since?: string | Date
-  /** Only these kinds of change: `entity_added`, `value_changed`, `fact_status_changed`,
-   *  `alert`, `run` or `plan_changed`, for example `["alert", "run"]`. Another name is a
-   *  400 (`kinds_invalid`). An empty list is no filter. */
+  /** Only these kinds of change, any the change list has, for example `["alert", "run"]` or
+   *  `["value_changed", "fact_added"]`. A name the change list does not have is a 400
+   *  (`kinds_invalid`). An empty list is no filter. */
   kinds?: string[]
   /** How many changes to return (server default 200, maximum 500). */
   limit?: number
